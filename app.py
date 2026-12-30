@@ -3,6 +3,8 @@ from pathlib import Path
 import joblib
 import pandas as pd
 import streamlit as st
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
 
 st.set_page_config(
     page_title="Customer Churn Prediction App",
@@ -10,15 +12,41 @@ st.set_page_config(
     layout="centered",
 )
 
-MODEL_PATH = Path(__file__).resolve().parent / "model.pkl"
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_PATH = BASE_DIR / "model.pkl"
+DATA_PATH = BASE_DIR / "Customer-Churn.csv"
 FEATURE_COLUMNS = ["tenure", "MonthlyCharges", "TotalCharges"]
 
 
-@st.cache_resource
-def load_model(path: Path):
-    if not path.exists():
+def train_fallback_model(data_path: Path):
+    if not data_path.exists():
         return None
-    return joblib.load(path)
+    df = pd.read_csv(data_path)
+    df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce")
+    df = df.dropna(subset=["TotalCharges"])
+    X = df[FEATURE_COLUMNS]
+    y = df["Churn"]
+    X_train, _, y_train, _ = train_test_split(
+        X, y, test_size=0.2, random_state=42
+    )
+    model = RandomForestClassifier(
+        n_estimators=100,
+        max_depth=5,
+        random_state=42,
+    )
+    model.fit(X_train, y_train)
+    return model
+
+
+@st.cache_resource
+def load_model(model_path: Path, data_path: Path):
+    if model_path.exists():
+        try:
+            return joblib.load(model_path)
+        except Exception:
+            # Fall back to training locally when pickle/sklearn/numpy versions differ
+            pass
+    return train_fallback_model(data_path)
 
 
 def main():
@@ -28,12 +56,12 @@ def main():
         "**Random Forest Classifier** trained on tenure, monthly charges, and total charges."
     )
 
-    model = load_model(MODEL_PATH)
+    model = load_model(MODEL_PATH, DATA_PATH)
     if model is None:
         st.error(
-            "`model.pkl` was not found in the project directory.\n\n"
+            "Neither a compatible `model.pkl` nor `Customer-Churn.csv` was found.\n\n"
             "Please add `Customer-Churn.csv` and run `python train_model.py` "
-            "(or copy your trained `model.pkl` into the repository root) before making predictions."
+            "(or copy a compatible `model.pkl` into the repository root)."
         )
         st.stop()
 
